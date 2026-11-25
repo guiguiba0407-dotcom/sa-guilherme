@@ -1,10 +1,15 @@
-﻿import sqlite3
+﻿import math
+import os
+import sqlite3
 from functools import wraps
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.secret_key = "sa-guilherme-estoque-key-segura"
+
+# Melhoria 1: Chave de sessão segura (variável de ambiente ou chave aleatória criptográfica)
+app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(24)
+
 DB_PATH = "estoque.db"
 
 
@@ -32,7 +37,6 @@ def conectar():
     return conn
 
 
-# Decorador que exige login para acessar o estoque
 def login_obrigatorio(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -86,6 +90,10 @@ def registro():
             flash("Preencha todos os campos.", "erro")
             return redirect(url_for("registro"))
 
+        if len(usuario) < 3:
+            flash("O nome de usuário deve ter pelo menos 3 caracteres.", "erro")
+            return redirect(url_for("registro"))
+
         if len(senha) < 4:
             flash("A senha deve ter pelo menos 4 caracteres.", "erro")
             return redirect(url_for("registro"))
@@ -118,7 +126,7 @@ def logout():
     return redirect(url_for("login"))
 
 
-# --- ROTAS DO ESTOQUE (PROTEGIDAS) ---
+# --- ROTAS DO ESTOQUE ---
 
 @app.route("/")
 @login_obrigatorio
@@ -145,18 +153,32 @@ def index():
 @login_obrigatorio
 def cadastrar():
     nome = request.form.get("nome", "").strip()
+    qtd_raw = request.form.get("quantidade", "").strip()
+    preco_raw = request.form.get("preco", "").strip().replace(",", ".")
+
+    # Melhoria 4: Validações rigorosas de nome, quantidade e preço
+    if len(nome) < 2:
+        flash("O nome do produto deve ter pelo menos 2 caracteres.", "erro")
+        return redirect(url_for("index"))
+
     try:
-        quantidade = int(request.form.get("quantidade", 0))
-        preco = float(request.form.get("preco", "0").replace(",", "."))
+        quantidade = int(qtd_raw)
+        preco = float(preco_raw)
+    except ValueError:
+        flash("Informe valores numéricos válidos para quantidade (inteiro) e preço.", "erro")
+        return redirect(url_for("index"))
 
-        if not nome:
-            flash("O nome do produto não pode ficar vazio.", "erro")
-            return redirect(url_for("index"))
+    if not math.isfinite(preco) or preco <= 0:
+        flash("O preço unitário deve ser maior que R$ 0,00.", "erro")
+        return redirect(url_for("index"))
 
-        if quantidade < 0 or preco < 0:
-            flash("Quantidade e preço não podem ser negativos.", "erro")
-            return redirect(url_for("index"))
+    if quantidade < 0 or quantidade > 1_000_000:
+        flash("A quantidade inicial deve estar entre 0 e 1.000.000 unidades.", "erro")
+        return redirect(url_for("index"))
 
+    preco = round(preco, 2)
+
+    try:
         conn = conectar()
         cursor = conn.cursor()
         cursor.execute(
@@ -168,8 +190,6 @@ def cadastrar():
         flash(f"Produto '{nome}' cadastrado com sucesso!", "ok")
     except sqlite3.IntegrityError:
         flash(f"O produto '{nome}' já existe no estoque.", "erro")
-    except ValueError:
-        flash("Digite números válidos para quantidade e preço.", "erro")
 
     return redirect(url_for("index"))
 
@@ -178,38 +198,44 @@ def cadastrar():
 @login_obrigatorio
 def movimentar(produto_id):
     acao = request.form.get("acao")
+    if acao not in ("entrada", "saida"):
+        flash("Operação de movimentação inválida.", "erro")
+        return redirect(url_for("index"))
+
     try:
-        qtd = int(request.form.get("qtd", 0))
-        if qtd <= 0:
-            flash("A quantidade deve ser maior que zero.", "erro")
-            return redirect(url_for("index"))
-
-        delta = qtd if acao == "entrada" else -qtd
-
-        conn = conectar()
-        cursor = conn.cursor()
-        cursor.execute("SELECT nome, quantidade FROM produtos WHERE id = ?", (produto_id,))
-        produto = cursor.fetchone()
-
-        if not produto:
-            flash("Produto não encontrado.", "erro")
-        else:
-            nova_qtd = produto["quantidade"] + delta
-            if nova_qtd < 0:
-                flash(
-                    f"Estoque insuficiente para '{produto['nome']}'. Disponível: {produto['quantidade']}.",
-                    "erro",
-                )
-            else:
-                cursor.execute(
-                    "UPDATE produtos SET quantidade = ? WHERE id = ?",
-                    (nova_qtd, produto_id),
-                )
-                conn.commit()
-                flash(f"'{produto['nome']}' atualizado para {nova_qtd} unidades.", "ok")
-        conn.close()
+        qtd = int(request.form.get("qtd", "").strip())
     except ValueError:
-        flash("Digite apenas números inteiros.", "erro")
+        flash("Digite apenas números inteiros para movimentar o estoque.", "erro")
+        return redirect(url_for("index"))
+
+    if qtd <= 0 or qtd > 1_000_000:
+        flash("A quantidade movimentada deve ser entre 1 e 1.000.000.", "erro")
+        return redirect(url_for("index"))
+
+    delta = qtd if acao == "entrada" else -qtd
+
+    conn = conectar()
+    cursor = conn.cursor()
+    cursor.execute("SELECT nome, quantidade FROM produtos WHERE id = ?", (produto_id,))
+    produto = cursor.fetchone()
+
+    if not produto:
+        flash("Produto não encontrado.", "erro")
+    else:
+        nova_qtd = produto["quantidade"] + delta
+        if nova_qtd < 0:
+            flash(
+                f"Estoque insuficiente para '{produto['nome']}'. Disponível: {produto['quantidade']}.",
+                "erro",
+            )
+        else:
+            cursor.execute(
+                "UPDATE produtos SET quantidade = ? WHERE id = ?",
+                (nova_qtd, produto_id),
+            )
+            conn.commit()
+            flash(f"'{produto['nome']}' atualizado para {nova_qtd} unidades.", "ok")
+    conn.close()
 
     return redirect(url_for("index"))
 
@@ -227,4 +253,6 @@ def excluir(produto_id):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # Melhoria 2: Desativa debug por padrão (seguro para produção)
+    modo_debug = os.environ.get("FLASK_DEBUG", "0") == "1"
+    app.run(debug=modo_debug)

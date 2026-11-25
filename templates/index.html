@@ -42,7 +42,7 @@
             <form action="{{ url_for('cadastrar') }}" method="POST" class="form-cadastro">
                 <input type="text" id="input-nome" name="nome" placeholder="Nome do produto" required>
                 <input type="number" name="quantidade" placeholder="Quantidade inicial" min="0" required>
-                <input type="text" name="preco" placeholder="Preço unitário (ex: 25,50)" required>
+                <input type="number" name="preco" step="0.01" min="0.01" placeholder="Preço unitário (ex: 25.50)" required>
                 <button type="submit" class="btn btn-primary">+ Cadastrar</button>
             </form>
         </section>
