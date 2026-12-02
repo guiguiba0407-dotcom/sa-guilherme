@@ -10,7 +10,7 @@ app = Flask(__name__)
 # Melhoria 1: Chave de sessão segura (variável de ambiente ou chave aleatória criptográfica)
 app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(24)
 
-DB_PATH = "estoque.db"
+DB_PATH = "banco_de_dados.db"
 
 
 def conectar():
@@ -18,7 +18,7 @@ def conectar():
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("""
-        CREATE TABLE IF NOT EXISTS usuarios (
+        CREATE TABLE IF NOT EXISTS m (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nome TEXT NOT NULL,
             usuario TEXT NOT NULL UNIQUE,
