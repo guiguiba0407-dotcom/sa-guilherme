@@ -18,7 +18,7 @@ def conectar():
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("""
-        CREATE TABLE IF NOT EXISTS m (
+        CREATE TABLE IF NOT EXISTS usuarios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nome TEXT NOT NULL,
             usuario TEXT NOT NULL UNIQUE,
